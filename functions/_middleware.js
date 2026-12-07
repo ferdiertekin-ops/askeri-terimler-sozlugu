@@ -424,10 +424,13 @@ const EDITABLE_ROUTES = new Map([
 ]);
 
 const LEGACY_REDIRECTS = new Map([
-  ['/gizlilik', '/gizlilik-politikasi/'], ['/gizlilik/', '/gizlilik-politikasi/'],
-  ['/cerezler', '/cerez-politikasi/'], ['/cerezler/', '/cerez-politikasi/'],
-  ['/en/privacy', '/en/privacy-policy/'], ['/en/privacy/', '/en/privacy-policy/'],
-  ['/en/cookies', '/en/cookie-policy/'], ['/en/cookies/', '/en/cookie-policy/']
+  ['/gizlilik', '/gizlilik-politikasi/'],
+  ['/cerezler', '/cerez-politikasi/'],
+  ['/en/privacy', '/en/privacy-policy/'],
+  ['/en/cookies', '/en/cookie-policy/'],
+  ['/terim/conscription', '/terim/conscription-compulsory-military-service/'],
+  ['/terim/kirk-kilisse', '/terim/k-rk-kilisse/'],
+  ['/en/term/kirk-kilisse', '/en/term/k-rk-kilisse/']
 ]);
 
 function enabled(value) {
@@ -539,6 +542,17 @@ async function assetRequest(context, pathname, extraHeaders = {}) {
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+async function notFoundAsset(context) {
+  // Fetch the extensionless asset without forwarding range or cache validators.
+  const target = new URL('/404', context.request.url);
+  const asset = await context.env.ASSETS.fetch(new Request(target, { method: context.request.method }));
+  const headers = new Headers(asset.headers);
+  headers.delete('Location');
+  headers.set('Cache-Control', 'no-store, max-age=0');
+  headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return new Response(asset.body, { status: 404, headers });
 }
 
 function stripInstallLinks(html) {
@@ -701,14 +715,19 @@ export async function onRequest(context) {
   const path = url.pathname;
   const getOrHead = context.request.method === 'GET' || context.request.method === 'HEAD';
   const communityOn = communityEnabled(context.env);
+  const legacyTarget = getOrHead ? LEGACY_REDIRECTS.get(path.replace(/\/$/, '')) : undefined;
 
-  if (url.hostname === `www.${CANONICAL_HOST}`) { url.protocol='https:'; url.hostname=CANONICAL_HOST; return Response.redirect(url.toString(),301); }
+  if (url.hostname === `www.${CANONICAL_HOST}`) {
+    url.protocol = 'https:';
+    url.hostname = CANONICAL_HOST;
+    return redirect(url, legacyTarget || path, 301);
+  }
+  if (legacyTarget) return redirect(url, legacyTarget, 301);
+  if (getOrHead && (path === '/404' || path === '/404.html')) return notFoundAsset(context);
   if (getOrHead && path.endsWith('/index.html')) return redirect(url, path.slice(0,-'index.html'.length)||'/',301);
   if (getOrHead && (path === '/dictionary-d1-preview' || path === '/dictionary-d1-preview.html')) return redirect(url,'/',301);
   if (getOrHead && (path === '/dictionary-d1-preview-en' || path === '/dictionary-d1-preview-en.html')) return redirect(url,'/en/',301);
 
-  const legacyTarget = LEGACY_REDIRECTS.get(path);
-  if (getOrHead && legacyTarget) return redirect(url,legacyTarget,301);
   if (getOrHead && !path.endsWith('/')) {
     const slashPath = `${path}/`;
     if (EDITABLE_ROUTES.has(slashPath) || COMMUNITY_ROUTES.has(slashPath) || slashPath==='/en/' || slashPath==='/terimler/' || slashPath==='/en/terms/' || slashPath==='/editor/') return redirect(url,slashPath,301);
@@ -780,17 +799,19 @@ export async function onRequest(context) {
     return communityRenderedResponse(await renderTermsIndex(context.env.DB,'en'),context.request,context.env);
   }
 
-  const trTerm = path.match(/^\/terim\/([^/]+)(\/?)$/);
-  if (getOrHead && trTerm) {
-    if (!trTerm[2]) return redirect(url,`/terim/${trTerm[1]}/`,301);
+  const termPath = path.match(/^\/(terim|en\/term)\/([^/]+)(\/?)$/);
+  if (getOrHead && termPath) {
+    const [, prefix, encodedSlug, trailingSlash] = termPath;
+    let slug;
+    try {
+      slug = decodeURIComponent(encodedSlug);
+    } catch {
+      return notFoundAsset(context);
+    }
+    if (!trailingSlash) return redirect(url, `${path}/`, 301);
     if (!context.env.DB) return unavailable();
-    return communityRenderedResponse(await renderTermPage(context.env.DB,decodeURIComponent(trTerm[1]),'tr'),context.request,context.env);
-  }
-  const enTerm = path.match(/^\/en\/term\/([^/]+)(\/?)$/);
-  if (getOrHead && enTerm) {
-    if (!enTerm[2]) return redirect(url,`/en/term/${enTerm[1]}/`,301);
-    if (!context.env.DB) return unavailable();
-    return communityRenderedResponse(await renderTermPage(context.env.DB,decodeURIComponent(enTerm[1]),'en'),context.request,context.env);
+    const lang = prefix === 'terim' ? 'tr' : 'en';
+    return communityRenderedResponse(await renderTermPage(context.env.DB, slug, lang), context.request, context.env);
   }
 
   if (getOrHead && path==='/sitemap.xml') {
