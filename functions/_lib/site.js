@@ -413,6 +413,7 @@ export async function renderTermPage(db, slug, lang = 'tr') {
 
   const canonical = canonicalPath(tr ? `/terim/${encodeURIComponent(term.slug)}/` : `/en/term/${encodeURIComponent(term.slug)}/`);
   const explanation = tr ? term.explanation_tr : (term.explanation_en || term.explanation_tr);
+  const explanationLanguage = !tr && !term.explanation_en && explanation?.trim() ? ' lang="tr"' : '';
   const variants = term.variants.map(item => item.variant).filter(Boolean).join(', ') || '—';
   const letter = termLetter(term.headword_en);
   const labels = tr
@@ -427,7 +428,7 @@ export async function renderTermPage(db, slug, lang = 'tr') {
       <section class="field"><span class="label">${labels.modern}</span><div class="value">${escapeHtml(term.modern_equivalent_tr || '—')}</div></section>
       <section class="field"><span class="label">${labels.variants}</span><div class="value">${escapeHtml(variants)}</div></section>
       <section class="field"><span class="label">${labels.category}</span><div class="value">${escapeHtml(term.category || '—')}</div></section>
-      <section class="field full explanation"><span class="label">${labels.explanation}</span><div class="value">${escapeHtml(explanation || '—')}</div></section>
+      <section class="field full explanation"><span class="label">${labels.explanation}</span><div class="value"${explanationLanguage}>${escapeHtml(explanation || '—')}</div></section>
       <section class="field full"><span class="label">${labels.sources}</span><div class="value">${sourceList(term.sources)}</div></section>
     </div>
     <a class="back" href="${tr ? '/terimler/' : '/en/terms/'}">← ${labels.back}</a>
